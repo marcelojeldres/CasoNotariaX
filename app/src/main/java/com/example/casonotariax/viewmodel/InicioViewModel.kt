@@ -1,16 +1,14 @@
 package com.example.casonotariax.viewmodel
 
 import androidx.lifecycle.ViewModel
-import com.example.casonotariax.model.AccesoRapido
-import com.example.casonotariax.model.CaracteristicaNosotros
-import com.example.casonotariax.model.Metrica
-import com.example.casonotariax.model.SedeItem
-import com.example.casonotariax.model.TramiteItem
+import androidx.lifecycle.viewModelScope
+import com.example.casonotariax.model.*
 import com.example.casonotariax.repository.NotariaRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 data class InicioUiState(
     val metricas: List<Metrica> = emptyList(),
@@ -18,7 +16,8 @@ data class InicioUiState(
     val catalogoTramites: List<TramiteItem> = emptyList(),
     val caracteristicasNosotros: List<CaracteristicaNosotros> = emptyList(),
     val sedes: List<SedeItem> = emptyList(),
-    val estaAutenticado: Boolean= false,
+    val historialSolicitudes: List<SolicitudXanoDto> = emptyList(),
+    val estaAutenticado: Boolean = false,
     val correoUsuario: String = "",
     val esModoRegistro: Boolean = false,
     val nombreUsuario: String = "",
@@ -42,15 +41,22 @@ class InicioViewModel(
         cargarDatos()
     }
 
-    private fun cargarDatos() {
-        _uiState.update {
-            it.copy(
-                metricas = repository.obtenerMetricas(),
-                accesosRapidos = repository.obtenerAccesosRapidos(),
-                catalogoTramites = repository.obtenerCatalogoTramites(),
-                caracteristicasNosotros = repository.obtenerCaracteristicasNosotros(),
-                sedes = repository.obtenerSedes()
-            )
+    fun cargarDatos() {
+        viewModelScope.launch {
+            val tramites = repository.obtenerCatalogoTramitesRemoto()
+            val sedes = repository.obtenerSedesRemoto()
+            val solicitudes = repository.obtenerHistorialSolicitudes()
+
+            _uiState.update {
+                it.copy(
+                    metricas = repository.obtenerMetricas(),
+                    accesosRapidos = repository.obtenerAccesosRapidos(),
+                    catalogoTramites = tramites,
+                    caracteristicasNosotros = repository.obtenerCaracteristicasNosotros(),
+                    sedes = sedes,
+                    historialSolicitudes = solicitudes
+                )
+            }
         }
     }
 
@@ -59,18 +65,20 @@ class InicioViewModel(
     }
 
     fun onSolicitarLlamadaClick() {
-        if (repository.solicitarLlamada()) {
+        viewModelScope.launch {
+            val correo = _uiState.value.correoUsuario
+            repository.enviarSolicitudRemota(correo, "Solicitud de Llamada Asesor")
             _uiState.update {
                 it.copy(
                     llamadaSolicitada = true,
-                    mensajeLlamada = "¡Solicitud recibida! Te llamaremos"
+                    mensajeLlamada = "¡Solicitud enviada a Xano! Te llamaremos"
                 )
             }
         }
     }
 
-    fun seleccionarTramiteParaDetalle(tramite: TramiteItem){
-        _uiState.update{
+    fun seleccionarTramiteParaDetalle(tramite: TramiteItem) {
+        _uiState.update {
             it.copy(
                 tramiteSeleccionado = tramite,
                 mostrarDetalleTramite = true
@@ -78,7 +86,7 @@ class InicioViewModel(
         }
     }
 
-    fun volverAListaTramites(){
+    fun volverAListaTramites() {
         _uiState.update {
             it.copy(
                 tramiteSeleccionado = null,
@@ -87,18 +95,27 @@ class InicioViewModel(
         }
     }
 
-    fun solicitarDocumentoActual(): Boolean{
-        _uiState.update { currentState ->
-            currentState.copy(
-                mensajeLlamada = "¡Trámite solicitado con éxito!",
-                mostrarDetalleTramite = false
-            )
+    fun solicitarDocumentoActual(): Boolean {
+        val estadoActual = _uiState.value
+        val nombreTramite = estadoActual.tramiteSeleccionado?.titulo ?: "Trámite Notarial"
+        val correo = estadoActual.correoUsuario
+
+        viewModelScope.launch {
+            repository.enviarSolicitudRemota(correo, nombreTramite)
+            val nuevasSolicitudes = repository.obtenerHistorialSolicitudes()
+            _uiState.update {
+                it.copy(
+                    historialSolicitudes = nuevasSolicitudes,
+                    mensajeLlamada = "¡Trámite '$nombreTramite' registrado en Xano!",
+                    mostrarDetalleTramite = false
+                )
+            }
         }
         return true
     }
 
-    fun cambiarModoRegistro(esRegistro: Boolean){
-        _uiState.update {it.copy(esModoRegistro = esRegistro)}
+    fun cambiarModoRegistro(esRegistro: Boolean) {
+        _uiState.update { it.copy(esModoRegistro = esRegistro) }
     }
 
     fun registrarUsuario(correo: String, pass: String, nombre: String) {
@@ -116,6 +133,7 @@ class InicioViewModel(
             _uiState.update { it.copy(errorLogin = "Por favor completa todos los campos.") }
         }
     }
+
     fun iniciarSesion(correo: String, pass: String) {
         if (correo.isNotBlank() && pass.isNotBlank()) {
             val ui = _uiState.value
@@ -148,5 +166,4 @@ class InicioViewModel(
             )
         }
     }
-
 }

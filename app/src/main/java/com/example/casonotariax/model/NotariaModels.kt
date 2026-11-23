@@ -38,3 +38,29 @@ data class SedeItem(
     val direccion: String,
     val horario: String
 )
+
+data class TramiteXanoDto(
+    val id: Int = 0,
+    val codigo: String = "",
+    val titulo: String = "",
+    val descripcion: String = "",
+    val descripcionDetallada: String = "",
+    val precio: String = "",
+    val tiempoEntrega: String = ""
+)
+
+data class SedeXanoDto(
+    val id: Int = 0,
+    val codigo: String = "",
+    val tipoEtiqueta: String = "",
+    val nombre: String = "",
+    val direccion: String = "",
+    val horario: String = ""
+)
+
+data class SolicitudXanoDto(
+    val id: Int = 0,
+    val usuarioCorreo: String,
+    val tipoSolicitud: String,
+    val estado: String = "Pendiente"
+)
