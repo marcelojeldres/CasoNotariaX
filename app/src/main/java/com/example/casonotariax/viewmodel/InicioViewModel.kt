@@ -1,9 +1,13 @@
 package com.example.casonotariax.viewmodel
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.casonotariax.model.*
 import com.example.casonotariax.repository.NotariaRepository
+import com.example.casonotariax.repository.SesionRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,35 +21,53 @@ data class InicioUiState(
     val caracteristicasNosotros: List<CaracteristicaNosotros> = emptyList(),
     val sedes: List<SedeItem> = emptyList(),
     val historialSolicitudes: List<SolicitudXanoDto> = emptyList(),
+    val cargandoHistorial: Boolean = false,
     val estaAutenticado: Boolean = false,
     val correoUsuario: String = "",
     val esModoRegistro: Boolean = false,
     val nombreUsuario: String = "",
-    val correosRegistrados: List<String> = listOf(""),
     val errorLogin: String? = null,
     val tramiteSeleccionado: TramiteItem? = null,
     val mostrarDetalleTramite: Boolean = false,
+    val mostrarHistorial: Boolean = false,
     val llamadaSolicitada: Boolean = false,
     val mensajeLlamada: String = "Te llamamos sin costo",
     val pestañaSeleccionada: Int = 0
 )
 
 class InicioViewModel(
-    private val repository: NotariaRepository = NotariaRepository()
+    private val repository: NotariaRepository,
+    private val sesionRepository: SesionRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(InicioUiState())
     val uiState: StateFlow<InicioUiState> = _uiState.asStateFlow()
 
     init {
+        restaurarSesion()
         cargarDatos()
+    }
+
+    private fun restaurarSesion() {
+        viewModelScope.launch {
+            val usuario = sesionRepository.obtenerSesionActiva()
+            if (usuario != null) {
+                _uiState.update {
+                    it.copy(
+                        estaAutenticado = true,
+                        correoUsuario = usuario.correo,
+                        nombreUsuario = usuario.nombre,
+                        errorLogin = null
+                    )
+                }
+            }
+        }
     }
 
     fun cargarDatos() {
         viewModelScope.launch {
             val tramites = repository.obtenerCatalogoTramitesRemoto()
             val sedes = repository.obtenerSedesRemoto()
-            val solicitudes = repository.obtenerHistorialSolicitudes()
 
             _uiState.update {
                 it.copy(
@@ -53,15 +75,33 @@ class InicioViewModel(
                     accesosRapidos = repository.obtenerAccesosRapidos(),
                     catalogoTramites = tramites,
                     caracteristicasNosotros = repository.obtenerCaracteristicasNosotros(),
-                    sedes = sedes,
-                    historialSolicitudes = solicitudes
+                    sedes = sedes
+                )
+            }
+            refrescarHistorial()
+        }
+    }
+
+    fun refrescarHistorial() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(cargandoHistorial = true) }
+            val solicitudes = repository.obtenerHistorialSolicitudes()
+            _uiState.update {
+                it.copy(
+                    historialSolicitudes = solicitudes,
+                    cargandoHistorial = false
                 )
             }
         }
     }
 
     fun seleccionarPestaña(indice: Int) {
-        _uiState.update { it.copy(pestañaSeleccionada = indice) }
+        _uiState.update {
+            it.copy(
+                pestañaSeleccionada = indice,
+                mostrarHistorial = if (indice == 4) it.mostrarHistorial else false
+            )
+        }
     }
 
     fun onSolicitarLlamadaClick() {
@@ -71,7 +111,7 @@ class InicioViewModel(
             _uiState.update {
                 it.copy(
                     llamadaSolicitada = true,
-                    mensajeLlamada = "¡Solicitud enviada a Xano! Te llamaremos"
+                    mensajeLlamada = "Te llamaremos a la brevedad"
                 )
             }
         }
@@ -106,7 +146,7 @@ class InicioViewModel(
             _uiState.update {
                 it.copy(
                     historialSolicitudes = nuevasSolicitudes,
-                    mensajeLlamada = "¡Trámite '$nombreTramite' registrado en Xano!",
+                    mensajeLlamada = "¡Trámite '$nombreTramite' registrado!",
                     mostrarDetalleTramite = false
                 )
             }
@@ -115,55 +155,95 @@ class InicioViewModel(
     }
 
     fun cambiarModoRegistro(esRegistro: Boolean) {
-        _uiState.update { it.copy(esModoRegistro = esRegistro) }
+        _uiState.update { it.copy(esModoRegistro = esRegistro, errorLogin = null) }
     }
 
     fun registrarUsuario(correo: String, pass: String, nombre: String) {
-        if (correo.isNotBlank() && pass.isNotBlank() && nombre.isNotBlank()) {
-            _uiState.update { currentState ->
-                currentState.copy(
-                    estaAutenticado = true,
-                    correoUsuario = correo,
-                    nombreUsuario = nombre,
-                    correosRegistrados = currentState.correosRegistrados + correo,
-                    errorLogin = null
-                )
-            }
-        } else {
+        if (correo.isBlank() || pass.isBlank() || nombre.isBlank()) {
             _uiState.update { it.copy(errorLogin = "Por favor completa todos los campos.") }
+            return
+        }
+
+        viewModelScope.launch {
+            val usuario = sesionRepository.registrarUsuario(correo, nombre, pass)
+            if (usuario == null) {
+                _uiState.update {
+                    it.copy(errorLogin = "Este correo ya está registrado. Inicia sesión.")
+                }
+            } else {
+                _uiState.update {
+                    it.copy(
+                        estaAutenticado = true,
+                        correoUsuario = usuario.correo,
+                        nombreUsuario = usuario.nombre,
+                        esModoRegistro = false,
+                        errorLogin = null
+                    )
+                }
+                refrescarHistorial()
+            }
         }
     }
 
     fun iniciarSesion(correo: String, pass: String) {
-        if (correo.isNotBlank() && pass.isNotBlank()) {
-            val ui = _uiState.value
-            if (ui.correosRegistrados.contains(correo)) {
-                val nombreExtraido = correo.substringBefore("@").replaceFirstChar { it.uppercase() }
+        if (correo.isBlank() || pass.isBlank()) {
+            _uiState.update { it.copy(errorLogin = "Ingresa correo y contraseña") }
+            return
+        }
+
+        viewModelScope.launch {
+            val usuario = sesionRepository.validarCredenciales(correo, pass)
+            if (usuario == null) {
+                _uiState.update {
+                    it.copy(errorLogin = "Correo o contraseña incorrectos.")
+                }
+            } else {
+                sesionRepository.guardarSesion(usuario.correo)
                 _uiState.update {
                     it.copy(
                         estaAutenticado = true,
-                        correoUsuario = correo,
-                        nombreUsuario = nombreExtraido,
+                        correoUsuario = usuario.correo,
+                        nombreUsuario = usuario.nombre,
+                        esModoRegistro = false,
                         errorLogin = null
                     )
                 }
-            } else {
-                _uiState.update {
-                    it.copy(errorLogin = "Este correo no esta registrado. Registrate primero")
-                }
+                refrescarHistorial()
             }
-        } else {
-            _uiState.update { it.copy(errorLogin = "Ingresa correo y contraseña") }
         }
     }
 
     fun cerrarSesion() {
+        viewModelScope.launch {
+            sesionRepository.cerrarSesion()
+        }
         _uiState.update {
             it.copy(
                 estaAutenticado = false,
                 correoUsuario = "",
-                esModoRegistro = false
+                nombreUsuario = "",
+                esModoRegistro = false,
+                mostrarHistorial = false,
+                historialSolicitudes = emptyList()
             )
+        }
+    }
+
+    fun abrirHistorial() {
+        _uiState.update { it.copy(mostrarHistorial = true) }
+        refrescarHistorial()
+    }
+
+    fun cerrarHistorial() {
+        _uiState.update { it.copy(mostrarHistorial = false) }
+    }
+
+    companion object {
+        fun factory(
+            repository: NotariaRepository,
+            sesionRepository: SesionRepository
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer { InicioViewModel(repository, sesionRepository) }
         }
     }
 }

@@ -15,13 +15,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.casonotariax.NotariaApplication
 import com.example.casonotariax.model.AccesoRapido
 import com.example.casonotariax.ui.screens.PantallaContacto
 import com.example.casonotariax.ui.theme.PantallaDetalleTramite
+import com.example.casonotariax.ui.theme.PantallaMisTramites
 import com.example.casonotariax.ui.theme.PantallaNosotros
 import com.example.casonotariax.ui.theme.PantallaPerfil
 import com.example.casonotariax.ui.theme.PantallaTramites
@@ -35,7 +38,7 @@ val CardBorder = Color(0xFFE2E8F0)
 
 @Composable
 fun PantallaInicio(
-    viewModel: InicioViewModel = viewModel()
+    viewModel: InicioViewModel = inicioViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
 
@@ -341,13 +344,25 @@ fun PantallaInicio(
 
                 )
             }
-            4 -> {
+            4 -> if (uiState.mostrarHistorial) {
+                PantallaMisTramites(
+                    solicitudes = uiState.historialSolicitudes
+                        .filter { it.usuarioCorreo.equals(uiState.correoUsuario, ignoreCase = true) }
+                        .sortedByDescending { it.id },
+                    cargando = uiState.cargandoHistorial,
+                    onVolverClick = { viewModel.cerrarHistorial() },
+                    onRefrescarClick = { viewModel.refrescarHistorial() },
+                    modifier = Modifier.padding(innerPadding)
+                )
+            } else {
                 PantallaPerfil(
                     uiState = uiState,
                     onLoginClick = { correo, pass -> viewModel.iniciarSesion(correo, pass) },
-                    onRegistroClick = { correo, pass, nombre -> viewModel.registrarUsuario(correo, pass, nombre) },                    onCambiarModo = { esRegistro -> viewModel.cambiarModoRegistro(esRegistro) },
+                    onRegistroClick = { correo, pass, nombre -> viewModel.registrarUsuario(correo, pass, nombre) },
+                    onCambiarModo = { esRegistro -> viewModel.cambiarModoRegistro(esRegistro) },
                     onCerrarSesion = { viewModel.cerrarSesion() },
                     onIrATramites = { viewModel.seleccionarPestaña(1) },
+                    onVerHistorial = { viewModel.abrirHistorial() },
                     modifier = Modifier.padding(innerPadding)
                 )
             }
@@ -415,4 +430,12 @@ fun BotonAccesoRapido(
             )
         }
     }
+}
+
+@Composable
+private fun inicioViewModel(): InicioViewModel {
+    val app = LocalContext.current.applicationContext as NotariaApplication
+    return viewModel(
+        factory = InicioViewModel.factory(app.notariaRepository, app.sesionRepository)
+    )
 }

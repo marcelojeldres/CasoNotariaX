@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
@@ -32,6 +33,7 @@ fun PantallaPerfil(
     onCambiarModo: (Boolean) -> Unit,
     onCerrarSesion: () -> Unit,
     onIrATramites: () -> Unit,
+    onVerHistorial: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var correoInput by remember { mutableStateOf("") }
@@ -138,6 +140,21 @@ fun PantallaPerfil(
                             Text(text = "Ir a trámites", fontWeight = FontWeight.Bold, color = Color.White)
                             Spacer(modifier = Modifier.width(8.dp))
                             Icon(imageVector = Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        }
+
+                        OutlinedButton(
+                            onClick = onVerHistorial,
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Description,
+                                contentDescription = null,
+                                tint = DarkNavy,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(text = "Mis trámites", fontWeight = FontWeight.Bold, color = DarkNavy)
                         }
 
                         OutlinedButton(
